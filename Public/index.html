@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Leonidas WhatsApp Assistant</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#141c30;--gold:#d6b35a;--muted:#aab4ca}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f4f5f8;font:15px system-ui,Arial}
+header{padding:22px 5%;border-bottom:1px solid #283149;display:flex;justify-content:space-between;align-items:center;gap:12px}
+h1{font-size:21px;margin:0;color:var(--gold)}.status{color:var(--muted);font-size:13px}
+main{max-width:1200px;margin:24px auto;padding:0 16px;display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.card{background:var(--panel);border:1px solid #263149;border-radius:14px;padding:18px}
+h2{font-size:17px;margin:0 0 14px}.row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+input,textarea,select,button{border-radius:8px;border:1px solid #36415c;background:#0e1527;color:white;padding:10px;font:inherit}
+input,textarea,select{width:100%}textarea{min-height:110px;resize:vertical}button{cursor:pointer;background:#26334d}button.primary{background:var(--gold);color:#171717;font-weight:700;border:0}
+.list{max-height:340px;overflow:auto;border:1px solid #29334a;border-radius:8px;padding:8px}
+.item{display:flex;align-items:flex-start;gap:9px;padding:8px;border-bottom:1px solid #273149}.item:last-child{border:0}
+.item input{width:auto;margin-top:4px}.small{font-size:12px;color:var(--muted)}.qr{max-width:230px;background:white;padding:8px;border-radius:10px}
+.full{grid-column:1/-1}.warning{color:#f0c879;font-size:12px;line-height:1.5}
+@media(max-width:760px){main{grid-template-columns:1fr}.full{grid-column:auto}}
+</style></head><body>
+<header><div><h1>LEONIDAS · WHATSAPP ASSISTANT</h1><div class="status">Dashboard privé · MVP</div></div><div id="status" class="status">Connexion…</div></header>
+<main>
+<section class="card"><h2>Connexion WhatsApp</h2><p class="small">Ouvre WhatsApp sur ton téléphone → Appareils connectés → Connecter un appareil → scanne le QR.</p><div id="qrbox"></div><button onclick="refreshStatus()">Actualiser le QR / statut</button><p class="warning">Ne partage jamais ce QR ou ton mot de passe. Le dossier de session doit rester privé et persistant.</p></section>
+<section class="card"><h2>Contacts</h2><div class="row"><button class="primary" onclick="loadContacts()">Actualiser</button><button onclick="importContacts()">Importer contacts des chats existants</button></div><input id="filter" placeholder="Rechercher un nom ou numéro…" oninput="renderContacts()"><p class="small" id="count"></p><div class="list" id="contacts"></div><div class="row" style="margin-top:10px"><button onclick="selectAll(true)">Tout sélectionner</button><button onclick="selectAll(false)">Tout désélectionner</button></div></section>
+<section class="card"><h2>Envoyer un message individuel</h2><textarea id="message" placeholder="Écris ton annonce ou message…"></textarea><p class="warning">Envoie uniquement aux personnes qui ont accepté de recevoir tes messages. Envoi progressif; vérifie le texte avant de confirmer.</p><button class="primary" onclick="sendSelected()">Envoyer aux contacts sélectionnés</button><p id="sendresult" class="small"></p></section>
+<section class="card"><h2>Groupes WhatsApp</h2><button onclick="loadGroups()">Charger mes groupes</button><select id="group" style="margin:12px 0"><option value="">Choisir un groupe…</option></select><button onclick="addSelected()">Demander l'ajout des contacts sélectionnés</button><p class="warning">Tu dois être administrateur et les réglages de confidentialité des membres peuvent empêcher l'ajout. Utilise plutôt un lien d'invitation quand c'est nécessaire.</p><p id="groupresult" class="small"></p></section>
+<section class="card full"><h2>Rechercher dans les anciennes conversations</h2><div class="row"><input id="query" placeholder="Mot ou phrase à rechercher dans les chats"><button class="primary" onclick="searchChats()">Rechercher</button></div><div class="list" id="searchresults"></div><p class="warning">La recherche parcourt les conversations disponibles sur l'appareil lié; les messages très anciens ou supprimés ne sont pas garantis.</p></section>
+</main>
+<script>
+let allContacts=[], selected=new Set();
+async function api(url,opts={}){const r=await fetch(url,{...opts,headers:{'Content-Type':'application/json',...(opts.headers||{})}});let d=await r.json().catch(()=>({error:r.statusText}));if(!r.ok)throw Error(d.error||r.statusText);return d}
+async function refreshStatus(){try{const d=await api('/api/status');document.getElementById('status').textContent=d.status;const box=document.getElementById('qrbox');box.innerHTML=d.qr?`<img class="qr" src="${d.qr}">`:(d.ready?'WhatsApp connecté ✓':'QR pas encore disponible');}catch(e){document.getElementById('status').textContent=e.message}}
+async function loadContacts(){try{allContacts=await api('/api/contacts');renderContacts()}catch(e){alert(e.message)}}
+function renderContacts(){const q=document.getElementById('filter').value.toLowerCase();const arr=allContacts.filter(c=>(c.name+' '+c.number).toLowerCase().includes(q));document.getElementById('count').textContent=arr.length+' contacts affichés · '+selected.size+' sélectionnés';document.getElementById('contacts').innerHTML=arr.map(c=>`<label class="item"><input type="checkbox" ${selected.has(c.id)?'checked':''} onchange="toggle('${c.id}',this.checked)"><span><b>${esc(c.name||c.number)}</b><br><span class="small">${esc(c.number||'')} · ${esc(c.source||'')}</span></span></label>`).join('')||'Aucun contact';}
+function toggle(id,on){on?selected.add(id):selected.delete(id);renderContacts()}
+function selectAll(on){allContacts.forEach(c=>on?selected.add(c.id):selected.delete(c.id));renderContacts()}
+function esc(s){return String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function importContacts(){try{const d=await api('/api/contacts/import',{method:'POST',body:'{}'});alert('Import terminé. Contacts: '+d.count);await loadContacts()}catch(e){alert(e.message)}}
+async function sendSelected(){if(!selected.size)return alert('Sélectionne des contacts.');const message=document.getElementById('message').value;if(!message.trim())return alert('Écris un message.');if(!confirm(`Envoyer ce message à ${selected.size} contacts sélectionnés ?`))return;try{const d=await api('/api/send',{method:'POST',body:JSON.stringify({ids:[...selected],message})});document.getElementById('sendresult').textContent=d.note}catch(e){alert(e.message)}}
+async function loadGroups(){try{const gs=await api('/api/groups');document.getElementById('group').innerHTML='<option value="">Choisir un groupe…</option>'+gs.map(g=>`<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('')}catch(e){alert(e.message)}}
+async function addSelected(){const groupId=document.getElementById('group').value;if(!groupId||!selected.size)return alert('Choisis un groupe et des contacts.');if(!confirm(`Demander l’ajout de ${selected.size} contacts au groupe ?`))return;try{const d=await api('/api/group-add',{method:'POST',body:JSON.stringify({groupId,contactIds:[...selected]})});document.getElementById('groupresult').textContent=d.note}catch(e){alert(e.message)}}
+async function searchChats(){const q=document.getElementById('query').value;try{const d=await api('/api/search-chats?q='+encodeURIComponent(q));document.getElementById('searchresults').innerHTML=d.map(c=>`<div class="item"><div><b>${esc(c.name)}</b> <span class="small">${c.isGroup?'· Groupe':''}</span><br>${c.matches.map(m=>`<span class="small">${esc(m.date)} — ${esc(m.body)}</span>`).join('<br>')}</div></div>`).join('')||'Aucun résultat'}catch(e){alert(e.message)}}
+loadContacts();refreshStatus();setInterval(refreshStatus,7000);
+</script></body></html>
